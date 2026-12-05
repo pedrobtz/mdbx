@@ -134,8 +134,9 @@ test_that("a directory-layout environment is refused the same way", {
 })
 
 test_that("two spellings of one path are one environment", {
-  # The registry compares strings, so env_key() canonicalises them first.
-  # Without it each of these reaches libmdbx and fails on the lock file.
+  # env_data_file() canonicalises the directory, and the registry also keys by
+  # the spelling. Without either, each of these reaches libmdbx and blocks on
+  # the lock file.
   dir <- tempfile("spell-")
   dir.create(dir)
   path <- file.path(dir, "c.mdbx")
@@ -194,6 +195,146 @@ test_that("a symlinked directory is the same environment", {
   on.exit(mdbx_env_close(env), add = TRUE)
 
   expect_error(mdbx_env_open(file.path(link, "c.mdbx"), map_size = test_map_size),
+               "already open in this process")
+})
+
+# #23: the registry keys an environment by its files' identity as well as by
+# its spelling. On the code before, every test below does not fail: it hangs.
+# libmdbx coordinates through a lock file named after the path, so a second
+# name for one data file gets a second lock file and then blocks on the lock
+# this same single-threaded process holds.
+
+test_that("an environment reached by a hard-linked data file is the same one (#23)", {
+  # A hard link is one file under two equally real names; no canonicalisation
+  # of either relates them. Not skipped on Windows: it is the test that proves
+  # the Windows half of file_identity() works rather than merely compiles,
+  # because the path fallback would pass every other test there. Where hard
+  # links are unavailable file.link() fails and the test skips.
+  dir <- tempfile("alias-")
+  dir.create(dir)
+  path <- file.path(dir, "c.mdbx")
+
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  hardlink <- file.path(dir, "hard.mdbx")
+  skip_if_not(isTRUE(suppressWarnings(file.link(path, hardlink))),
+              "could not create a hard link")
+
+  message <- conditionMessage(tryCatch(
+    mdbx_env_open(hardlink, map_size = test_map_size), error = identity
+  ))
+  expect_match(message, "already open in this process", fixed = TRUE)
+  # The refusal still names both spellings, the caller's and the incumbent's.
+  expect_match(message, hardlink, fixed = TRUE)
+  expect_match(message, sprintf("as '%s'", path), fixed = TRUE)
+})
+
+test_that("an environment reached by a symlinked data file is the same one (#23)", {
+  # Creating a symlink on Windows needs a privilege CI does not have.
+  skip_on_os("windows")
+
+  dir <- tempfile("alias-")
+  dir.create(dir)
+  path <- file.path(dir, "c.mdbx")
+
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  symlink <- file.path(dir, "sym.mdbx")
+  skip_if_not(isTRUE(suppressWarnings(file.symlink(path, symlink))),
+              "could not create a symlink")
+
+  expect_error(mdbx_env_open(symlink, map_size = test_map_size),
+               "already open in this process")
+})
+
+test_that("an environment whose data file was unlinked is still found (#23)", {
+  # Identity alone is not stable against the file going away: once the data
+  # file is unlinked, stat() cannot answer for the path, and an open keyed by
+  # identity alone would miss the incumbent and block on its lock file. The
+  # path is a key for this case. Windows does not unlink a file held open.
+  skip_on_os("windows")
+
+  path <- env_path()
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  mdbx_with_write(env, function(txn) mdbx_put(txn, "k", "v"))
+
+  unlink(path)
+  expect_false(file.exists(path))
+  expect_error(mdbx_env_open(path, map_size = test_map_size),
+               "already open in this process")
+
+  # A file recreated at the path is the same conflict, not a different one: it
+  # would share the lock file the incumbent still holds.
+  writeLines("not a database", path)
+  expect_error(mdbx_env_open(path, map_size = test_map_size),
+               "already open in this process")
+
+  mdbx_env_close(env)
+  unlink(c(path, paste0(path, "-lck")))
+})
+
+test_that("a respelled path on a case-insensitive filesystem is found after unlink (#23)", {
+  # On APFS or NTFS `Foo.mdbx` and `foo.mdbx` are one file and one lock file,
+  # but two path keys. While the data file exists its identity bridges them;
+  # once it is unlinked, only the lock file's identity does.
+  dir <- tempfile("case-")
+  dir.create(dir)
+  writeLines("probe", file.path(dir, "Probe.txt"))
+  skip_if_not(file.exists(file.path(dir, "probe.txt")), "filesystem is case-sensitive")
+
+  upper <- file.path(dir, "Foo.mdbx")
+  lower <- file.path(dir, "foo.mdbx")
+
+  env <- mdbx_env_open(upper, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  expect_error(mdbx_env_open(lower, map_size = test_map_size),
+               "already open in this process")
+
+  unlink(upper)
+  skip_if(file.exists(upper), "could not unlink an open data file on this platform")
+
+  expect_error(mdbx_env_open(lower, map_size = test_map_size),
+               "already open in this process")
+})
+
+test_that("an alias is openable once the environment it aliases is closed (#23)", {
+  # Keying by identity must not leave a spelling spoken for after the close.
+  skip_on_os("windows")
+
+  dir <- tempfile("alias-")
+  dir.create(dir)
+  path <- file.path(dir, "c.mdbx")
+  symlink <- file.path(dir, "sym.mdbx")
+
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  mdbx_with_write(env, function(txn) mdbx_put(txn, "k", "v"))
+  skip_if_not(file.symlink(path, symlink), "could not create a symlink")
+  mdbx_env_close(env)
+
+  aliased <- mdbx_env_open(symlink, map_size = test_map_size)
+  on.exit(mdbx_env_close(aliased), add = TRUE)
+  expect_identical(mdbx_with_read(aliased, function(txn) mdbx_get(txn, "k")), "v")
+})
+
+test_that("an environment created by its own open is keyed by identity (#23)", {
+  # A data file that does not exist yet has no identity, so the open is checked
+  # by spelling and re-keyed once it has created the file. Without the re-key,
+  # a hard link made after a create = TRUE open would miss the registry.
+  dir <- tempfile("fresh-")
+  dir.create(dir)
+  path <- file.path(dir, "c.mdbx")
+  expect_false(file.exists(path))
+
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  hardlink <- file.path(dir, "hard.mdbx")
+  skip_if_not(isTRUE(suppressWarnings(file.link(path, hardlink))),
+              "could not create a hard link")
+  expect_error(mdbx_env_open(hardlink, map_size = test_map_size),
                "already open in this process")
 })
 

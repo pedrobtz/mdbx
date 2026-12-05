@@ -65,6 +65,29 @@ test_that("an inherited transaction is refused too", {
   mdbx_env_close(env)
 })
 
+test_that("a token minted in a child does not match one minted in the parent (#24)", {
+  # fork() duplicates the counter a token is minted from, so without the pid in
+  # it a child's next open and the parent's next open minted the same token. A
+  # handle record shipped back from a worker then matched an unrelated open of
+  # the same path in the parent.
+  skip_if_cannot_fork()
+
+  path <- env_path()
+  record <- in_fork(function() {
+    env <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+    on.exit(mdbx_env_close(env))
+    mdbx_with_write(env, function(txn) mdbx_dbi_open(txn, "shared", create = TRUE))
+  })
+  expect_s3_class(record, "mdbx_dbi")
+
+  env <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  mdbx_with_read(env, function(txn) {
+    expect_error(mdbx_get(txn, "k", db = record), "since been closed")
+  })
+})
+
 test_that("a child cannot close its parent's environment", {
   skip_if_cannot_fork()
 

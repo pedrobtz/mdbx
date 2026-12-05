@@ -24,8 +24,8 @@ mdbx_version_ <- function() {
   .Call(`_mdbx_mdbx_version_`)
 }
 
-mdbx_env_open_ <- function(path, key, readonly, subdir, max_dbs, map_size, max_readers, mode, extra_flags) {
-  .Call(`_mdbx_mdbx_env_open_`, path, key, readonly, subdir, max_dbs, map_size, max_readers, mode, extra_flags)
+mdbx_env_open_ <- function(path, spelling, readonly, subdir, max_dbs, map_size, max_readers, mode, extra_flags) {
+  .Call(`_mdbx_mdbx_env_open_`, path, spelling, readonly, subdir, max_dbs, map_size, max_readers, mode, extra_flags)
 }
 
 mdbx_env_close_ <- function(env) {
@@ -162,4 +162,8 @@ mdbx_test_panic_get_ <- function(txn) {
 
 mdbx_test_panic_boundary_ <- function() {
   invisible(.Call(`_mdbx_mdbx_test_panic_boundary_`))
+}
+
+mdbx_test_advance_sequence_ <- function(txn, db, increment) {
+  .Call(`_mdbx_mdbx_test_advance_sequence_`, txn, db, increment)
 }

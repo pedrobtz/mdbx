@@ -50,10 +50,10 @@ extern "C" SEXP _mdbx_mdbx_version_() {
   END_CPP11
 }
 // r_mdbx.cpp
-cpp11::sexp mdbx_env_open_(std::string path, std::string key, bool readonly, bool subdir, double max_dbs, double map_size, double max_readers, int mode, cpp11::strings extra_flags);
-extern "C" SEXP _mdbx_mdbx_env_open_(SEXP path, SEXP key, SEXP readonly, SEXP subdir, SEXP max_dbs, SEXP map_size, SEXP max_readers, SEXP mode, SEXP extra_flags) {
+cpp11::sexp mdbx_env_open_(std::string path, std::string spelling, bool readonly, bool subdir, double max_dbs, double map_size, double max_readers, int mode, cpp11::strings extra_flags);
+extern "C" SEXP _mdbx_mdbx_env_open_(SEXP path, SEXP spelling, SEXP readonly, SEXP subdir, SEXP max_dbs, SEXP map_size, SEXP max_readers, SEXP mode, SEXP extra_flags) {
   BEGIN_CPP11
-    return cpp11::as_sexp(mdbx_env_open_(cpp11::as_cpp<cpp11::decay_t<std::string>>(path), cpp11::as_cpp<cpp11::decay_t<std::string>>(key), cpp11::as_cpp<cpp11::decay_t<bool>>(readonly), cpp11::as_cpp<cpp11::decay_t<bool>>(subdir), cpp11::as_cpp<cpp11::decay_t<double>>(max_dbs), cpp11::as_cpp<cpp11::decay_t<double>>(map_size), cpp11::as_cpp<cpp11::decay_t<double>>(max_readers), cpp11::as_cpp<cpp11::decay_t<int>>(mode), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_flags)));
+    return cpp11::as_sexp(mdbx_env_open_(cpp11::as_cpp<cpp11::decay_t<std::string>>(path), cpp11::as_cpp<cpp11::decay_t<std::string>>(spelling), cpp11::as_cpp<cpp11::decay_t<bool>>(readonly), cpp11::as_cpp<cpp11::decay_t<bool>>(subdir), cpp11::as_cpp<cpp11::decay_t<double>>(max_dbs), cpp11::as_cpp<cpp11::decay_t<double>>(map_size), cpp11::as_cpp<cpp11::decay_t<double>>(max_readers), cpp11::as_cpp<cpp11::decay_t<int>>(mode), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(extra_flags)));
   END_CPP11
 }
 // r_mdbx.cpp
@@ -303,50 +303,58 @@ extern "C" SEXP _mdbx_mdbx_test_panic_boundary_() {
     return R_NilValue;
   END_CPP11
 }
+// r_mdbx.cpp
+std::string mdbx_test_advance_sequence_(cpp11::sexp txn, cpp11::strings db, std::string increment);
+extern "C" SEXP _mdbx_mdbx_test_advance_sequence_(SEXP txn, SEXP db, SEXP increment) {
+  BEGIN_CPP11
+    return cpp11::as_sexp(mdbx_test_advance_sequence_(cpp11::as_cpp<cpp11::decay_t<cpp11::sexp>>(txn), cpp11::as_cpp<cpp11::decay_t<cpp11::strings>>(db), cpp11::as_cpp<cpp11::decay_t<std::string>>(increment)));
+  END_CPP11
+}
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
-    {"_mdbx_mdbx_dbi_drop_",             (DL_FUNC) &_mdbx_mdbx_dbi_drop_,             3},
-    {"_mdbx_mdbx_dbi_list_",             (DL_FUNC) &_mdbx_mdbx_dbi_list_,             1},
-    {"_mdbx_mdbx_dbi_open_",             (DL_FUNC) &_mdbx_mdbx_dbi_open_,             3},
-    {"_mdbx_mdbx_dbi_sequence_",         (DL_FUNC) &_mdbx_mdbx_dbi_sequence_,         3},
-    {"_mdbx_mdbx_del_",                  (DL_FUNC) &_mdbx_mdbx_del_,                  3},
-    {"_mdbx_mdbx_env_close_",            (DL_FUNC) &_mdbx_mdbx_env_close_,            1},
-    {"_mdbx_mdbx_env_get_flags_",        (DL_FUNC) &_mdbx_mdbx_env_get_flags_,        1},
-    {"_mdbx_mdbx_env_info_",             (DL_FUNC) &_mdbx_mdbx_env_info_,             1},
-    {"_mdbx_mdbx_env_is_open_",          (DL_FUNC) &_mdbx_mdbx_env_is_open_,          1},
-    {"_mdbx_mdbx_env_live_count_",       (DL_FUNC) &_mdbx_mdbx_env_live_count_,       0},
-    {"_mdbx_mdbx_env_open_",             (DL_FUNC) &_mdbx_mdbx_env_open_,             9},
-    {"_mdbx_mdbx_env_open_count_",       (DL_FUNC) &_mdbx_mdbx_env_open_count_,       0},
-    {"_mdbx_mdbx_env_path_",             (DL_FUNC) &_mdbx_mdbx_env_path_,             1},
-    {"_mdbx_mdbx_env_reader_check_",     (DL_FUNC) &_mdbx_mdbx_env_reader_check_,     1},
-    {"_mdbx_mdbx_env_set_flags_",        (DL_FUNC) &_mdbx_mdbx_env_set_flags_,        3},
-    {"_mdbx_mdbx_env_stat_",             (DL_FUNC) &_mdbx_mdbx_env_stat_,             1},
-    {"_mdbx_mdbx_env_sync_",             (DL_FUNC) &_mdbx_mdbx_env_sync_,             3},
-    {"_mdbx_mdbx_env_txn_count_",        (DL_FUNC) &_mdbx_mdbx_env_txn_count_,        1},
-    {"_mdbx_mdbx_flags_",                (DL_FUNC) &_mdbx_mdbx_flags_,                0},
-    {"_mdbx_mdbx_get_",                  (DL_FUNC) &_mdbx_mdbx_get_,                  3},
-    {"_mdbx_mdbx_initialize_",           (DL_FUNC) &_mdbx_mdbx_initialize_,           0},
-    {"_mdbx_mdbx_limits_",               (DL_FUNC) &_mdbx_mdbx_limits_,               1},
-    {"_mdbx_mdbx_put_",                  (DL_FUNC) &_mdbx_mdbx_put_,                  5},
-    {"_mdbx_mdbx_scan_",                 (DL_FUNC) &_mdbx_mdbx_scan_,                 6},
-    {"_mdbx_mdbx_test_check_",           (DL_FUNC) &_mdbx_mdbx_test_check_,           1},
-    {"_mdbx_mdbx_test_error_codes_",     (DL_FUNC) &_mdbx_mdbx_test_error_codes_,     0},
-    {"_mdbx_mdbx_test_panic_boundary_",  (DL_FUNC) &_mdbx_mdbx_test_panic_boundary_,  0},
-    {"_mdbx_mdbx_test_panic_get_",       (DL_FUNC) &_mdbx_mdbx_test_panic_get_,       1},
-    {"_mdbx_mdbx_test_panic_stat_",      (DL_FUNC) &_mdbx_mdbx_test_panic_stat_,      2},
-    {"_mdbx_mdbx_test_result_true_",     (DL_FUNC) &_mdbx_mdbx_test_result_true_,     0},
-    {"_mdbx_mdbx_test_thread_mismatch_", (DL_FUNC) &_mdbx_mdbx_test_thread_mismatch_, 1},
-    {"_mdbx_mdbx_thread_mismatch_code_", (DL_FUNC) &_mdbx_mdbx_thread_mismatch_code_, 0},
-    {"_mdbx_mdbx_txn_abort_",            (DL_FUNC) &_mdbx_mdbx_txn_abort_,            1},
-    {"_mdbx_mdbx_txn_begin_",            (DL_FUNC) &_mdbx_mdbx_txn_begin_,            3},
-    {"_mdbx_mdbx_txn_commit_",           (DL_FUNC) &_mdbx_mdbx_txn_commit_,           1},
-    {"_mdbx_mdbx_txn_id_",               (DL_FUNC) &_mdbx_mdbx_txn_id_,               1},
-    {"_mdbx_mdbx_txn_info_",             (DL_FUNC) &_mdbx_mdbx_txn_info_,             1},
-    {"_mdbx_mdbx_txn_live_count_",       (DL_FUNC) &_mdbx_mdbx_txn_live_count_,       0},
-    {"_mdbx_mdbx_txn_stat_",             (DL_FUNC) &_mdbx_mdbx_txn_stat_,             2},
-    {"_mdbx_mdbx_txn_state_",            (DL_FUNC) &_mdbx_mdbx_txn_state_,            1},
-    {"_mdbx_mdbx_version_",              (DL_FUNC) &_mdbx_mdbx_version_,              0},
+    {"_mdbx_mdbx_dbi_drop_",              (DL_FUNC) &_mdbx_mdbx_dbi_drop_,              3},
+    {"_mdbx_mdbx_dbi_list_",              (DL_FUNC) &_mdbx_mdbx_dbi_list_,              1},
+    {"_mdbx_mdbx_dbi_open_",              (DL_FUNC) &_mdbx_mdbx_dbi_open_,              3},
+    {"_mdbx_mdbx_dbi_sequence_",          (DL_FUNC) &_mdbx_mdbx_dbi_sequence_,          3},
+    {"_mdbx_mdbx_del_",                   (DL_FUNC) &_mdbx_mdbx_del_,                   3},
+    {"_mdbx_mdbx_env_close_",             (DL_FUNC) &_mdbx_mdbx_env_close_,             1},
+    {"_mdbx_mdbx_env_get_flags_",         (DL_FUNC) &_mdbx_mdbx_env_get_flags_,         1},
+    {"_mdbx_mdbx_env_info_",              (DL_FUNC) &_mdbx_mdbx_env_info_,              1},
+    {"_mdbx_mdbx_env_is_open_",           (DL_FUNC) &_mdbx_mdbx_env_is_open_,           1},
+    {"_mdbx_mdbx_env_live_count_",        (DL_FUNC) &_mdbx_mdbx_env_live_count_,        0},
+    {"_mdbx_mdbx_env_open_",              (DL_FUNC) &_mdbx_mdbx_env_open_,              9},
+    {"_mdbx_mdbx_env_open_count_",        (DL_FUNC) &_mdbx_mdbx_env_open_count_,        0},
+    {"_mdbx_mdbx_env_path_",              (DL_FUNC) &_mdbx_mdbx_env_path_,              1},
+    {"_mdbx_mdbx_env_reader_check_",      (DL_FUNC) &_mdbx_mdbx_env_reader_check_,      1},
+    {"_mdbx_mdbx_env_set_flags_",         (DL_FUNC) &_mdbx_mdbx_env_set_flags_,         3},
+    {"_mdbx_mdbx_env_stat_",              (DL_FUNC) &_mdbx_mdbx_env_stat_,              1},
+    {"_mdbx_mdbx_env_sync_",              (DL_FUNC) &_mdbx_mdbx_env_sync_,              3},
+    {"_mdbx_mdbx_env_txn_count_",         (DL_FUNC) &_mdbx_mdbx_env_txn_count_,         1},
+    {"_mdbx_mdbx_flags_",                 (DL_FUNC) &_mdbx_mdbx_flags_,                 0},
+    {"_mdbx_mdbx_get_",                   (DL_FUNC) &_mdbx_mdbx_get_,                   3},
+    {"_mdbx_mdbx_initialize_",            (DL_FUNC) &_mdbx_mdbx_initialize_,            0},
+    {"_mdbx_mdbx_limits_",                (DL_FUNC) &_mdbx_mdbx_limits_,                1},
+    {"_mdbx_mdbx_put_",                   (DL_FUNC) &_mdbx_mdbx_put_,                   5},
+    {"_mdbx_mdbx_scan_",                  (DL_FUNC) &_mdbx_mdbx_scan_,                  6},
+    {"_mdbx_mdbx_test_advance_sequence_", (DL_FUNC) &_mdbx_mdbx_test_advance_sequence_, 3},
+    {"_mdbx_mdbx_test_check_",            (DL_FUNC) &_mdbx_mdbx_test_check_,            1},
+    {"_mdbx_mdbx_test_error_codes_",      (DL_FUNC) &_mdbx_mdbx_test_error_codes_,      0},
+    {"_mdbx_mdbx_test_panic_boundary_",   (DL_FUNC) &_mdbx_mdbx_test_panic_boundary_,   0},
+    {"_mdbx_mdbx_test_panic_get_",        (DL_FUNC) &_mdbx_mdbx_test_panic_get_,        1},
+    {"_mdbx_mdbx_test_panic_stat_",       (DL_FUNC) &_mdbx_mdbx_test_panic_stat_,       2},
+    {"_mdbx_mdbx_test_result_true_",      (DL_FUNC) &_mdbx_mdbx_test_result_true_,      0},
+    {"_mdbx_mdbx_test_thread_mismatch_",  (DL_FUNC) &_mdbx_mdbx_test_thread_mismatch_,  1},
+    {"_mdbx_mdbx_thread_mismatch_code_",  (DL_FUNC) &_mdbx_mdbx_thread_mismatch_code_,  0},
+    {"_mdbx_mdbx_txn_abort_",             (DL_FUNC) &_mdbx_mdbx_txn_abort_,             1},
+    {"_mdbx_mdbx_txn_begin_",             (DL_FUNC) &_mdbx_mdbx_txn_begin_,             3},
+    {"_mdbx_mdbx_txn_commit_",            (DL_FUNC) &_mdbx_mdbx_txn_commit_,            1},
+    {"_mdbx_mdbx_txn_id_",                (DL_FUNC) &_mdbx_mdbx_txn_id_,                1},
+    {"_mdbx_mdbx_txn_info_",              (DL_FUNC) &_mdbx_mdbx_txn_info_,              1},
+    {"_mdbx_mdbx_txn_live_count_",        (DL_FUNC) &_mdbx_mdbx_txn_live_count_,        0},
+    {"_mdbx_mdbx_txn_stat_",              (DL_FUNC) &_mdbx_mdbx_txn_stat_,              2},
+    {"_mdbx_mdbx_txn_state_",             (DL_FUNC) &_mdbx_mdbx_txn_state_,             1},
+    {"_mdbx_mdbx_version_",               (DL_FUNC) &_mdbx_mdbx_version_,               0},
     {NULL, NULL, 0}
 };
 }

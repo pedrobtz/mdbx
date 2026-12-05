@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <cstdlib>
 #include <thread>
 #include <cstdio>
 #include <cstring>
@@ -13,6 +14,7 @@
 #ifdef _WIN32
 #include <process.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -105,24 +107,145 @@ void unregister_env(env_handle *handle) {
                   open_envs.end());
 }
 
-// The open handle keyed by `key`, or null.
+// Whether a registered environment's keys match the ones wanted. Identity
+// first, and only when both sides have one: it is what sees through a hard
+// link or a symlink. The lock file's identity is what survives the data file
+// being unlinked, under any spelling a case-insensitive filesystem maps to the
+// same lock file. The path catches the last case, a lock file that is itself
+// gone, where refusing is the conservative answer.
+bool keys_match(const env_handle *handle, const env_keys &wanted) {
+  if (!handle->key.empty() && !wanted.identity.empty() &&
+      handle->key == wanted.identity)
+    return true;
+  if (!handle->lock_key.empty() && !wanted.lock.empty() &&
+      handle->lock_key == wanted.lock)
+    return true;
+  return !handle->path_key.empty() && handle->path_key == wanted.path;
+}
+
+// The open handle matching `wanted`, or null. See env_keys_for() for what makes
+// two names for one environment arrive here as matching keys.
 //
 // Entries inherited across a fork() are skipped: the vector is copied into the
 // child along with everything else, but the environments it names belong to
 // the parent, and the child is entitled to open them itself.
-//
-// Keys are compared as strings, which is why env_key() in R/env.R canonicalises
-// them first: it resolves the directory, `.` and `..` and any symlink among
-// them, and names a directory-layout environment by its data file, so that the
-// spellings of one environment arrive here identical. What it cannot resolve is
-// a path whose own directory does not exist, and no environment can live there.
-env_handle *find_open_env(const std::string &key) {
+env_handle *find_open_env(const env_keys &wanted) {
   for (env_handle *handle : open_envs) {
-    if (handle->key == key && handle->pid == current_pid())
+    if (handle->pid == current_pid() && keys_match(handle, wanted))
       return handle;
   }
   return nullptr;
 }
+
+// The file's identity as the filesystem knows it, or false if it has none --
+// which for this purpose means it does not exist.
+#ifdef _WIN32
+bool file_identity(const std::string &path, std::string &out) {
+  // R hands paths over as UTF-8, which the ...A entry points would read in the
+  // active code page instead.
+  const int wide_size =
+      MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+  if (wide_size <= 0)
+    return false;
+
+  std::vector<wchar_t> wide(static_cast<size_t>(wide_size));
+  if (MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, wide.data(),
+                          wide_size) <= 0)
+    return false;
+
+  // No access is requested: the metadata needs a handle, not a readable file,
+  // and asking for nothing cannot disturb the open libmdbx already holds on an
+  // incumbent. BACKUP_SEMANTICS lets the call answer for a directory too.
+  HANDLE file = CreateFileW(
+      wide.data(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+      nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  if (file == INVALID_HANDLE_VALUE)
+    return false;
+
+  BY_HANDLE_FILE_INFORMATION info;
+  const BOOL ok = GetFileInformationByHandle(file, &info);
+  CloseHandle(file);
+  if (!ok)
+    return false;
+
+  // A file index of zero means the filesystem keeps none (FAT, exFAT, some
+  // network redirectors). Reporting it would give every file on the volume one
+  // identity, and the first environment there would refuse every later one.
+  if (info.nFileIndexHigh == 0 && info.nFileIndexLow == 0)
+    return false;
+
+  char buffer[80];
+  std::snprintf(buffer, sizeof buffer, "id:%lu:%lu:%lu",
+                static_cast<unsigned long>(info.dwVolumeSerialNumber),
+                static_cast<unsigned long>(info.nFileIndexHigh),
+                static_cast<unsigned long>(info.nFileIndexLow));
+  out = buffer;
+  return true;
+}
+#else
+bool file_identity(const std::string &path, std::string &out) {
+  struct stat info;
+  if (stat(path.c_str(), &info) != 0)
+    return false;
+
+  char buffer[80];
+  std::snprintf(buffer, sizeof buffer, "id:%ju:%ju",
+                static_cast<uintmax_t>(info.st_dev),
+                static_cast<uintmax_t>(info.st_ino));
+  out = buffer;
+  return true;
+}
+#endif
+
+// The lock file libmdbx pairs with a data file spelled `data`: `mdbx.lck`
+// beside `mdbx.dat` in the directory layout, `-lck` appended otherwise. Both
+// are libmdbx's own constants (MDBX_LOCKNAME, MDBX_LOCK_SUFFIX). R spells the
+// data file with `/` on every platform, so one suffix test serves them all.
+std::string lock_spelling_for(const std::string &data) {
+  static const std::string dat = "/mdbx.dat";
+  if (data.size() >= dat.size() &&
+      data.compare(data.size() - dat.size(), dat.size(), dat) == 0)
+    return data.substr(0, data.size() - dat.size()) + "/mdbx.lck";
+  return data + "-lck";
+}
+
+} // namespace
+
+// How an environment is known to the open registry, given the spelling of its
+// data file that env_data_file() in R/env.R worked out (#23).
+//
+// Two names for one environment have to land on matching keys, because opening
+// an environment twice in a process does not fail -- it hangs. libmdbx
+// coordinates through a lock file named after the path, so a second name gets
+// a second lock file and then blocks on the lock the first open holds, in this
+// same single-threaded process, which can never reach the call that would
+// release it.
+//
+// Canonicalising the spelling is not enough: a hard link is an equal name for
+// one inode, and no string work relates the two. So the data file's identity
+// is a key. Identity alone is not enough either: unlink an open environment's
+// data file and stat() can no longer answer for it, so the lock file's identity
+// is a key too -- it is the resource that actually collides, and it is on disk
+// for as long as the environment is open, however a case-insensitive
+// filesystem lets its name be spelled. The path is the last key, for a lock
+// file that is itself gone and for a filesystem that keeps no file index.
+//
+// Identity is not knowable before the file exists, which create = TRUE
+// routinely means, so mdbx_env_open_() re-keys the handle once its open has
+// created the files. The keys are compared, never shown: the refusal prints
+// the paths the caller and the incumbent wrote.
+env_keys env_keys_for(const std::string &spelling) {
+  env_keys keys;
+  std::string identity;
+  if (file_identity(spelling, identity))
+    keys.identity = identity;
+  if (file_identity(lock_spelling_for(spelling), identity))
+    keys.lock = "lck:" + identity;
+  keys.path = "path:" + spelling;
+  return keys;
+}
+
+namespace {
 
 // Native handles given up on rather than ended: those of a panicked
 // environment, which must not re-enter libmdbx, and those inherited across a
@@ -826,6 +949,22 @@ void finalize_txn(SEXP ptr) {
   --live_txn_handles;
 }
 
+// A name for this particular open, distinct from every other open this process
+// makes (#24). It travels env -> txn -> mdbx_dbi, so a database handle can be
+// matched against the open it came from: a path names a place, and an
+// environment can be closed, its files deleted and another created there.
+//
+// A counter with the process id folded in. The counter alone is unique within
+// one process, but fork() duplicates it, and a handle record can cross back
+// from a forked worker as an ordinary list returned through mccollect().
+std::string next_env_token() {
+  static uint64_t counter = 0;
+  char buffer[48];
+  std::snprintf(buffer, sizeof buffer, "%ld:%llu", current_pid(),
+                static_cast<unsigned long long>(++counter));
+  return buffer;
+}
+
 // Build the R object: an external pointer carrying the MDBX handle, classed
 // `mdbx_env`, with the opening parameters attached as attributes.
 //
@@ -844,6 +983,8 @@ cpp11::sexp new_env_sexp(env_handle *handle, const std::string &path,
   Rf_setAttrib(ptr, Rf_install("path"), Rf_mkString(path.c_str()));
   Rf_setAttrib(ptr, Rf_install("readonly"), Rf_ScalarLogical(readonly));
   Rf_setAttrib(ptr, Rf_install("subdir"), Rf_ScalarLogical(subdir));
+  Rf_setAttrib(ptr, Rf_install("token"),
+               Rf_mkString(next_env_token().c_str()));
   Rf_classgets(ptr, Rf_mkString("mdbx_env"));
 
   UNPROTECT(1);
@@ -868,10 +1009,13 @@ cpp11::sexp new_txn_sexp(std::unique_ptr<txn_handle> handle, SEXP env_sexp,
   raw->owner->live_txns.push_back(raw);
 
   Rf_setAttrib(ptr, Rf_install("write"), Rf_ScalarLogical(write));
-  // Copied from the environment so print() can name it without reaching into
-  // the protected field, which R code cannot read.
+  // Both copied from the environment so R code can reach them without the
+  // protected field, which it cannot read: the path so print() can name the
+  // environment, the token so db_name() can recognise it.
   Rf_setAttrib(ptr, Rf_install("path"),
                Rf_getAttrib(env_sexp, Rf_install("path")));
+  Rf_setAttrib(ptr, Rf_install("token"),
+               Rf_getAttrib(env_sexp, Rf_install("token")));
   Rf_classgets(ptr, Rf_mkString("mdbx_txn"));
 
   UNPROTECT(1);
@@ -991,7 +1135,7 @@ cpp11::list mdbx_version_() {
 // receives normalized values, where a non-positive max_dbs or map_size means
 // "leave the MDBX default alone".
 [[cpp11::register]]
-cpp11::sexp mdbx_env_open_(std::string path, std::string key, bool readonly,
+cpp11::sexp mdbx_env_open_(std::string path, std::string spelling, bool readonly,
                            bool subdir, double max_dbs, double map_size,
                            double max_readers, int mode,
                            cpp11::strings extra_flags) {
@@ -1018,9 +1162,10 @@ cpp11::sexp mdbx_env_open_(std::string path, std::string key, bool readonly,
   // whatever the platform raises -- none of which says what happened. Name it.
   //
   // The incumbent's own spelling goes in the message when it differs from the
-  // one being refused: the caller matched it on the canonical key, so without
-  // it they are told that a path they did not write is already open.
-  if (mdbx_r::env_handle *incumbent = mdbx_r::find_open_env(key)) {
+  // one being refused: the caller matched it on a key, so without it they are
+  // told that a path they did not write is already open.
+  const mdbx_r::env_keys keys = mdbx_r::env_keys_for(spelling);
+  if (mdbx_r::env_handle *incumbent = mdbx_r::find_open_env(keys)) {
     if (incumbent->path == path)
       cpp11::stop("mdbx environment '%s' is already open in this process; use "
                   "the existing handle, or close it before opening it again",
@@ -1074,7 +1219,13 @@ cpp11::sexp mdbx_env_open_(std::string path, std::string key, bool readonly,
   // directory, and print.mdbx_env() said "single file" for it.
   const bool actual_subdir = (context.actual_flags & MDBX_NOSUBDIR) == 0;
 
-  handle->key = key;
+  // Keyed from the files as they are now rather than as they were before the
+  // open: an environment this call created had neither a data file nor a lock
+  // file until the open put them on disk. The path key does not change.
+  const mdbx_r::env_keys opened = mdbx_r::env_keys_for(spelling);
+  handle->key = opened.identity;
+  handle->lock_key = opened.lock;
+  handle->path_key = keys.path;
   handle->path = path;
   mdbx_r::record_heap_roots(handle.get());
 
@@ -1865,15 +2016,30 @@ double mdbx_dbi_sequence_(cpp11::sexp txn, cpp11::strings db, double increment) 
   mdbx_r::guard(sequence_call, &context, poison_sequence);
   mdbx_r::check(context.rc);
 
+  // The counter is 64-bit in libmdbx but reaches R as a double, which holds
+  // integers exactly only up to 2^53. Checked against the native value, before
+  // the conversion that would round it, on the read path as well (#25): this
+  // binding will not advance a counter past that bound, but another one
+  // sharing the database is under no such rule.
+  if (context.result > static_cast<uint64_t>(mdbx_r::max_exact_integer)) {
+    char exact[32];
+    std::snprintf(exact, sizeof exact, "%llu",
+                  static_cast<unsigned long long>(context.result));
+    cpp11::stop("this sequence stands at %s, past 2^53 -- the largest integer "
+                "R's numeric type holds exactly -- so it cannot be reported "
+                "without rounding. Something other than this package advanced "
+                "it there",
+                exact);
+  }
+
   const double current = static_cast<double>(context.result);
 
   if (increment <= 0)
     return current;
 
-  // The counter is 64-bit in libmdbx but reaches R as a double, which stops
-  // holding consecutive integers past 2^53 -- two successive increments there
-  // return the same number. A sequence documented as unique must refuse to
-  // continue rather than hand out duplicates.
+  // Two successive increments past 2^53 return the same number, and a sequence
+  // documented as unique must refuse to continue rather than hand out
+  // duplicates.
   if (!(increment <= mdbx_r::max_exact_integer) ||
       current > mdbx_r::max_exact_integer - increment)
     cpp11::stop("this sequence stands at %.0f, and reserving %.0f more would "
@@ -2187,4 +2353,28 @@ void mdbx_test_panic_boundary_() {
 
   cpp11::stop("libmdbx assertion failed: %s (%s:%u)", panic.message,
               panic.function, panic.line);
+}
+
+// Internal test hook: advance a database's sequence counter by a full 64-bit
+// increment, given as a decimal string, and return the value before the
+// increment the same way. This package's own mdbx_dbi_sequence() refuses to
+// take a counter past 2^53; another binding sharing the database does not, and
+// this stands in for it so the suite can reach the state that leaves (#25).
+[[cpp11::register]]
+std::string mdbx_test_advance_sequence_(cpp11::sexp txn, cpp11::strings db,
+                                        std::string increment) {
+  const unsigned long long by = std::strtoull(increment.c_str(), nullptr, 10);
+  mdbx_r::txn_handle *handle =
+      by > 0 ? writable_txn(txn) : mdbx_r::txn_from_sexp(txn);
+  ensure_dbi(handle, db);
+
+  sequence_context context = {handle, 0, static_cast<uint64_t>(by),
+                              MDBX_SUCCESS};
+  mdbx_r::guard(sequence_call, &context, poison_sequence);
+  mdbx_r::check(context.rc);
+
+  char buffer[32];
+  std::snprintf(buffer, sizeof buffer, "%llu",
+                static_cast<unsigned long long>(context.result));
+  return buffer;
 }

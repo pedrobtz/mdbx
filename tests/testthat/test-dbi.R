@@ -271,6 +271,113 @@ test_that("a handle cannot be used against a different environment", {
   mdbx_env_close(two)
 })
 
+test_that("a handle cannot be used against a replacement at the same path (#24)", {
+  # The path is the same, so only the per-open token tells the two apart.
+  # Before, the old handle silently read and wrote the same-named database in
+  # an environment it has nothing to do with.
+  path <- env_path()
+
+  first <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+  handle <- mdbx_with_write(first, function(txn) {
+    db <- mdbx_dbi_open(txn, "shared", create = TRUE)
+    mdbx_put(txn, "k", "first", db = db)
+    db
+  })
+  mdbx_env_close(first)
+  unlink(c(path, paste0(path, "-lck")))
+
+  second <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+  on.exit(mdbx_env_close(second), add = TRUE)
+  mdbx_with_write(second, function(txn) {
+    mdbx_put(txn, "k", "second", db = mdbx_dbi_open(txn, "shared", create = TRUE))
+  })
+
+  mdbx_with_write(second, function(txn) {
+    # Every route a handle reaches the native layer by goes through db_name().
+    expect_error(mdbx_get(txn, "k", db = handle), "has since been closed")
+    expect_error(mdbx_put(txn, "k", "v", db = handle), "has since been closed")
+    expect_error(mdbx_del(txn, "k", db = handle), "has since been closed")
+    expect_error(mdbx_keys(txn, db = handle), "has since been closed")
+    expect_error(mdbx_env_stat(txn, db = handle), "has since been closed")
+    expect_error(mdbx_dbi_sequence(txn, handle), "has since been closed")
+    expect_error(mdbx_dbi_drop(txn, handle), "has since been closed")
+
+    # A handle opened here is fine, so the check has not broken what it guards.
+    expect_identical(mdbx_get(txn, "k", db = mdbx_dbi_open(txn, "shared")), "second")
+  })
+
+  # The same path is named once, not twice: the refusal says what happened.
+  message <- conditionMessage(tryCatch(
+    mdbx_with_read(second, function(txn) mdbx_get(txn, "k", db = handle)),
+    error = identity
+  ))
+  expect_false(grepl("not '", message, fixed = TRUE))
+})
+
+test_that("a handle needs both its token and its path to match (#24)", {
+  # Either field alone can be rewritten from R. Requiring both means a record
+  # has to agree with the transaction about which open at which place.
+  one <- multi_env()
+  two <- multi_env()
+
+  handle <- mdbx_with_write(one, function(txn) mdbx_dbi_open(txn, "shared", create = TRUE))
+  mdbx_with_write(two, function(txn) {
+    mdbx_put(txn, "k", "two", db = mdbx_dbi_open(txn, "shared", create = TRUE))
+  })
+
+  mdbx_with_read(two, function(txn) {
+    forged_token <- handle
+    forged_token$token <- attr(two, "token")
+    expect_error(mdbx_get(txn, "k", db = forged_token), "belongs to the environment")
+
+    forged_path <- handle
+    forged_path$path <- attr(two, "path")
+    expect_error(mdbx_get(txn, "k", db = forged_path), "since been closed")
+  })
+
+  mdbx_env_close(one)
+  mdbx_env_close(two)
+})
+
+test_that("every open of an environment carries its own token (#24)", {
+  path <- env_path()
+  tokens <- character()
+  for (i in 1:3) {
+    env <- mdbx_env_open(path, map_size = test_map_size)
+    txn <- mdbx_txn_begin(env)
+    expect_true(is_single_string(attr(env, "token")))
+    # The transaction carries its environment's token, which is what a handle
+    # opened in it records.
+    expect_identical(attr(txn, "token"), attr(env, "token"))
+    tokens <- c(tokens, attr(env, "token"))
+    mdbx_txn_abort(txn)
+    mdbx_env_close(env)
+  }
+  expect_identical(anyDuplicated(tokens), 0L)
+})
+
+test_that("a bad `txn` with a named handle is named as such (#24)", {
+  # db_name() is forced before the native entry point checks its own argument.
+  # Comparing a handle against the attributes of something that has none must
+  # not stand in for the refusal of the bad `txn`.
+  env <- multi_env()
+  db <- mdbx_with_write(env, function(txn) mdbx_dbi_open(txn, "x", create = TRUE))
+
+  for (bad in list(42, "txn", NULL, list())) {
+    for (call in list(
+      function(t) mdbx_get(t, "k", db = db),
+      function(t) mdbx_keys(t, db = db),
+      function(t) mdbx_put(t, "k", "v", db = db)
+    )) {
+      condition <- tryCatch(call(bad), error = identity)
+      expect_s3_class(condition, "error")
+      expect_match(conditionMessage(condition), "mdbx_txn")
+    }
+  }
+
+  mdbx_env_close(env)
+})
+
 test_that("a database can be emptied or deleted", {
   env <- multi_env()
 
@@ -456,13 +563,12 @@ test_that("a damaged db handle is refused, not redirected", {
   # layer spells "the main database". A handle whose name became character(0)
   # therefore used to answer from the main database rather than be refused --
   # silently changing which database the call addressed.
-  broken_names <- list(character(0), "", NA_character_, c("a", "b"), NULL, 42)
-  broken_paths <- list(character(0), "", NA_character_, c("a", "b"), NULL, 42)
+  broken <- list(character(0), "", NA_character_, c("a", "b"), NULL, 42)
 
   mdbx_with_read(env, function(txn) {
     good <- mdbx_dbi_open(txn, "named")
 
-    for (value in broken_names) {
+    for (value in broken) {
       db <- good
       db$name <- value
       expect_error(mdbx_get(txn, "k", db = db), "not a valid 'mdbx_dbi'")
@@ -470,10 +576,14 @@ test_that("a damaged db handle is refused, not redirected", {
       expect_error(mdbx_env_stat(txn, db = db), "not a valid 'mdbx_dbi'")
     }
 
-    for (value in broken_paths) {
-      db <- good
-      db$path <- value
-      expect_error(mdbx_get(txn, "k", db = db), "not a valid 'mdbx_dbi'")
+    # The other two fields identify the environment, and a damaged one must be
+    # refused rather than fall through to a comparison it cannot fail.
+    for (field in c("path", "token")) {
+      for (value in broken) {
+        db <- good
+        db[[field]] <- value
+        expect_error(mdbx_get(txn, "k", db = db), "not a valid 'mdbx_dbi'")
+      }
     }
 
     # Fabricated rather than damaged, and the atomic case that cannot even be
@@ -514,6 +624,47 @@ test_that("a damaged db handle is refused, not redirected", {
   })
 
   mdbx_env_close(env)
+})
+
+test_that("a counter past 2^53 is refused, not reported rounded (#25)", {
+  # This package will not advance a counter past 2^53, but another binding
+  # sharing the database may. The test hook advances it natively, as such a
+  # binding would. 2^53 + 1 is the first value a double cannot hold: read
+  # through the conversion it came back as 2^53, a number that looks exact.
+  env <- multi_env()
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  advance <- function(db_name, by) {
+    mdbx_with_write(env, function(txn) {
+      mdbx_dbi_open(txn, db_name, create = TRUE)
+      mdbx:::mdbx_test_advance_sequence_(txn, db_name, by)
+    })
+  }
+  read <- function(db_name) {
+    mdbx_with_read(env, function(txn) mdbx_dbi_sequence(txn, mdbx_dbi_open(txn, db_name)))
+  }
+
+  # limit - 1 and limit read back exactly.
+  advance("below", "9007199254740991")
+  expect_identical(read("below"), 2^53 - 1)
+  advance("at", "9007199254740992")
+  expect_identical(read("at"), 2^53)
+
+  # limit + 1, and far past it, are refused with the exact native value.
+  advance("past", "9007199254740993")
+  expect_error(read("past"), "stands at 9007199254740993, past 2^53", fixed = TRUE)
+  advance("far", "18446744073709551615")
+  expect_error(read("far"), "stands at 18446744073709551615", fixed = TRUE)
+
+  # The increment path refuses it the same way, and leaves the counter alone.
+  mdbx_with_write(env, function(txn) {
+    expect_error(mdbx_dbi_sequence(txn, mdbx_dbi_open(txn, "past"), 1),
+                 "past 2^53", fixed = TRUE)
+  })
+  mdbx_with_write(env, function(txn) {
+    expect_identical(mdbx:::mdbx_test_advance_sequence_(txn, "past", "0"),
+                     "9007199254740993")
+  })
 })
 
 test_that("the handle prints as itself", {
