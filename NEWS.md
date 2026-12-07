@@ -1,8 +1,24 @@
 # mdbx (development version)
 
+* `mdbx_env_open()` on a second name for an environment that is already open
+  in the session, such as a hard link or a symlink to its data file, now fails
+  with "already open" instead of hanging the session. An environment is now
+  recognised by its data file and its lock file on disk, as well as by its
+  path (#23).
+
+* A database handle from `mdbx_dbi_open()` now belongs to one opening of its
+  environment, not just to its path. Before, after an environment was closed
+  and another was opened at the same path, a handle from the first went on
+  reading and writing the same-named database in the second. Using it now
+  fails with an error saying to open the database again (#24).
+
+* `mdbx_dbi_sequence()` now fails on a counter past 2^53, the largest
+  integer a double holds exactly. Only another program can advance a
+  counter that far; before, this package returned the value rounded (#25).
+
 * The bundled 'libmdbx' now compiles for Windows on arm64. Its handler for a
   fault on the memory map set the x86_64 `Rip` register field, which arm64
-  does not have.
+  does not have. Thanks to @jeroen, whose #29 found and fixed this first.
 
 # mdbx 0.1.2
 

@@ -27,6 +27,18 @@ namespace mdbx_r {
 // returning an error. The check therefore has to happen above libmdbx.
 long current_pid();
 
+// The open registry's keys for the environment whose data file is spelled
+// `spelling` (see env_keys_for() in r_mdbx.cpp, where the reasoning is): the
+// data file's identity and the lock file's, each empty when there is none, and
+// the canonical spelling. A match on any one is a match.
+struct env_keys {
+  std::string identity;
+  std::string lock;
+  std::string path;
+};
+
+env_keys env_keys_for(const std::string &spelling);
+
 // R's Rboolean, spelled without the TRUE/FALSE tokens.
 //
 // mdbx.h includes <windows.h>, whose windef.h defines TRUE and FALSE as plain
@@ -66,10 +78,23 @@ struct env_handle {
   long pid;
 
   // How this environment is known to the open registry in r_mdbx.cpp, which
-  // uses it to refuse -- and name -- a second open of the same environment in
-  // this process. Not the path R was given: env_key() in R/env.R canonicalises
-  // the spelling first, so that two names for one file collide here.
+  // uses them to refuse -- and name -- a second open of the same environment
+  // in this process. Three keys, and a match on any is a match (#23):
+  //
+  // `key` is the data file's identity, (device, inode) or the Windows
+  // equivalent, which is what makes a hard link or a final-component symlink
+  // collide here. Empty on a filesystem that keeps no file index.
+  //
+  // `lock_key` is the lock file's identity. It survives the data file being
+  // unlinked, under any spelling a case-insensitive filesystem maps to the same
+  // lock file.
+  //
+  // `path_key` is the canonical spelling env_data_file() in R/env.R worked out.
+  // It covers a lock file that is itself gone, and a filesystem with no file
+  // index, where it is the keying this had before identity.
   std::string key;
+  std::string lock_key;
+  std::string path_key;
 
   // The path the caller wrote, kept so the refusal can name the spelling the
   // incumbent was opened under when it differs from the one being refused.

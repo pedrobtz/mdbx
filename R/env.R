@@ -117,13 +117,17 @@ mdbx_env_open <- function(path,
     )
   }
 
-  mdbx_env_open_(path, env_key(path, subdir), readonly, subdir, max_dbs,
+  mdbx_env_open_(path, env_data_file(path, subdir), readonly, subdir, max_dbs,
                  map_size, max_readers, mode, flags)
 }
 
-# How an environment is identified in the registry of the ones this process has
-# open, so that two spellings of one environment collide there instead of
-# reaching libmdbx and failing on its lock file.
+# Which data file a path names, spelled canonically. The native layer keys the
+# registry of open environments by this spelling and by the identity of the
+# files it names (env_keys_for() in src/r_mdbx.cpp), so that two names for one
+# environment collide there instead of reaching libmdbx and hanging on its lock
+# file. Relating two *different* names -- a hard link, a symlink at the final
+# component -- is identity's job, not this function's (#23); the spelling is
+# for the one case identity cannot answer, a data file that does not exist yet.
 #
 # normalizePath() resolves `.`, `..` and symlinks and picks the platform's own
 # spelling, but only for a path that exists -- and `create = TRUE` is routinely
@@ -141,11 +145,11 @@ mdbx_env_open <- function(path,
 # existing single-file environment as a directory that cannot exist, and the
 # second open of that environment would miss the registry and reach libmdbx.
 #
-# The key is compared, never shown -- the refusal prints the paths the caller
-# and the incumbent wrote -- so it need only be equal for equal environments.
-# A path directly under the root directory picks up a doubled slash from
-# file.path("/", "x"); every spelling of it picks up the same one.
-env_key <- function(path, subdir) {
+# The spelling is compared, never shown -- the refusal prints the paths the
+# caller and the incumbent wrote -- so it need only be equal for equal
+# environments. A path directly under the root directory picks up a doubled
+# slash from file.path("/", "x"); every spelling of it picks up the same one.
+env_data_file <- function(path, subdir) {
   key <- file.path(
     normalizePath(dirname(path), winslash = "/", mustWork = FALSE),
     basename(path)
