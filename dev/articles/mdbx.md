@@ -23,7 +23,7 @@ Data lives in an **environment** — a file, opened with
 path <- file.path(tempdir(), "notes.mdbx")
 env <- mdbx_env_open(path)
 env
-#> <mdbx_env> /tmp/RtmpCKZTln/notes.mdbx 
+#> <mdbx_env> /tmp/RtmpySiuEX/notes.mdbx 
 #>   access: read-write 
 #>   layout: single file 
 #>   status: open
