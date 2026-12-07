@@ -157,6 +157,51 @@ use-after-close bugs is unreachable: handles are released when the environment c
 The cost is that a DBI slot stays used until the environment closes, bounded by `max_dbs` — which
 is already an `mdbx_env_open()` argument, and until now had nothing to spend itself on.
 
+### Identifying an open environment — **settled in 0.1.3 (#23)**
+
+**An open environment is known by three keys: the identity of its data file, the identity of its
+lock file, and the canonical spelling of its data file's path.** A second open matching any of the
+three is refused with "already open".
+
+This matters because opening one environment twice in a process does not fail, it hangs: libmdbx
+coordinates through the lock file, and a second open blocks on the lock the first one holds, in a
+single-threaded process that can never release it. Before 0.1.3 the registry keyed on the spelling
+alone, so a hard link or a symlink to the data file got past it and hung the session.
+
+- **File identity** (`st_dev`/`st_ino`; on Windows the volume serial and file index) relates a hard
+  link or a symlink to the original, which no string work can.
+- **The lock file's identity** answers after the data file was unlinked while open, when `stat()`
+  can no longer find it. The lock file is the resource that actually collides.
+- **The spelling** covers a data file that does not exist yet (`create = TRUE`) and a filesystem
+  that keeps no file index (FAT, exFAT: a zero file index on Windows is treated as none, because it
+  would give every file on the volume one identity).
+
+The keys are taken again after the open, because an environment the call created had no files
+before it.
+
+### Database handles carry a per-open token — **settled in 0.1.3 (#24)**
+
+**Every `mdbx_env_open()` mints a token, `<pid>:<counter>`, carried by its transactions and
+recorded in each `mdbx_dbi`. A handle is accepted only by a transaction with the same token and
+path.** This tightens the Stage 8 decision above rather than changing it: the handle still holds a
+name, re-resolved per transaction.
+
+A path names a place, not an environment. One can be closed, its files deleted and another
+created there, and a handle that checked only the path went on addressing the same-named database
+in the replacement. The process id is part of the token because `fork()` copies the counter, and a
+handle can return from a forked worker as an ordinary list.
+
+The token is not a security boundary: an `mdbx_dbi` is a mutable list, and R code can copy a token
+into it. It turns an honest mistake into an error, which is what the path check did before.
+
+### Sequences past 2^53 — **settled in 0.1.3 (#25)**
+
+`mdbx_dbi_sequence()` returns a double, which holds integers exactly only up to 2^53. This package
+never advances a counter past that, but another libmdbx binding sharing the database can. Such a
+counter is refused with an error rather than returned rounded, checked on the native `uint64_t`
+before the conversion, and before any increment is applied. Returning it as a string or a bit64 integer was not chosen: it would change
+the return type for every caller to serve a range no R user is expected to reach.
+
 ### Environment resizing
 
 MDBX has mechanisms related to map sizing and geometry.
