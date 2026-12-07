@@ -1,18 +1,12 @@
 # Native-code checks for the C/C++ sources: sanitizers (ASan/UBSan), valgrind,
 # LTO, gctorture, and rchk, via the reusable workflows in pedrobtz/r-actions.
 #
-# All five are called as-is.
-#
-# paths-ignore skips the whole workflow for prose-only changes. These jobs
-# compile the package and run the suite, so nothing they can observe lives in
-# a .md file, a pkgdown article or .agents/. GitHub applies it only when every
-# changed file matches, so a commit touching both a vignette and src/ still
-# runs. man/ is deliberately absent: R CMD check executes the examples in it,
-# and valgrind is what runs them under instrumentation. R-CMD-check.yaml is
-# also left alone -- README.md ships in the tarball and --as-cran checks the
-# URLs in it, which is a real check on a prose-only change.
-#
-# YAML anchors would express this once; GitHub Actions does not support them.
+# The r-actions workflows apply the `changes` gate themselves. The two jobs
+# defined here (shuffled-tests, valgrind) get the same decision from
+# r-actions' changes.yml, so a documentation-only pull request, or one
+# labelled ci:docs, ci:minimal or skip-ci:native-checks, skips them too.
+# That replaces the paths-ignore list this file used to carry (#37), which
+# followed none of the labels.
 on:
   # No `push:`: a pull request already checks its merge with main,
   # and the schedule checks main (r-actions README, "Pushes to main").
@@ -20,18 +14,24 @@ on:
     - cron: "51 9 * * 6"
   workflow_dispatch:
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'vignettes/**'
-      - '_pkgdown.yml'
-      - '.agents/**'
-      - 'docs/**'
 
 name: native-checks
 
 permissions: read-all
 
 jobs:
+  # Labels are decided here, without a runner (ci.md, Labels).
+  changes:
+    if: >-
+      github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'full-ci')
+      || !(contains(github.event.pull_request.labels.*.name, 'ci:docs')
+        || contains(github.event.pull_request.labels.*.name, 'ci:minimal')
+        || contains(github.event.pull_request.labels.*.name, 'skip-ci:native-checks'))
+    uses: pedrobtz/r-actions/.github/workflows/changes.yml@v1
+    with:
+      name: native-checks
+
   # UBSan on a runner (clang, the whole `undefined` group, halt_on_error), plus
   # the R-hub clang-asan and gcc-asan containers. Between them these are
   # CRAN's clang-UBSAN and gcc-UBSAN flavors: gcc-asan compiles with
@@ -62,6 +62,8 @@ jobs:
   # set explicitly here rather than left to another action's default, so the
   # state machine has one job it is guaranteed to run in.
   shuffled-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -116,6 +118,8 @@ jobs:
   # allocate on their own are listed but not counted: CRAN sees those for
   # every package.
   valgrind:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.result != 'skipped' && needs.changes.outputs.docs-only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -242,16 +246,8 @@ jobs:
     with:
       step: 100
 
-  # cpp11 pinned to 0.5.3 for this leg only. From 0.5.4, cpp11 calls
-  # R_getRegisteredNamespace() whenever R_VERSION >= 4.6.0. The rchk image's
-  # R-devel (r89293, 2026-01-09) already calls itself 4.6.0 but predates that
-  # function, so cpp11.cpp does not compile and nothing gets analysed. Drop
-  # the pin once kalibera/rchk ships a newer R.
   rchk:
     uses: pedrobtz/r-actions/.github/workflows/rchk.yml@v1
-    with:
-      github-packages: |
-        r-lib/cpp11@v0.5.3
 
   # CRAN's rcnst, rlibro and vnu checks -- the "Additional issues" nothing
   # above reproduces. Full runs only: `quick`, which skips all three, on
