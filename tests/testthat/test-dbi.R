@@ -294,24 +294,62 @@ test_that("a handle cannot be used against a replacement at the same path (#24)"
 
   mdbx_with_write(second, function(txn) {
     # Every route a handle reaches the native layer by goes through db_name().
-    expect_error(mdbx_get(txn, "k", db = handle), "has since been closed")
-    expect_error(mdbx_put(txn, "k", "v", db = handle), "has since been closed")
-    expect_error(mdbx_del(txn, "k", db = handle), "has since been closed")
-    expect_error(mdbx_keys(txn, db = handle), "has since been closed")
-    expect_error(mdbx_env_stat(txn, db = handle), "has since been closed")
-    expect_error(mdbx_dbi_sequence(txn, handle), "has since been closed")
-    expect_error(mdbx_dbi_drop(txn, handle), "has since been closed")
+    expect_error(mdbx_get(txn, "k", db = handle), "earlier opening")
+    expect_error(mdbx_put(txn, "k", "v", db = handle), "earlier opening")
+    expect_error(mdbx_del(txn, "k", db = handle), "earlier opening")
+    expect_error(mdbx_keys(txn, db = handle), "earlier opening")
+    expect_error(mdbx_env_stat(txn, db = handle), "earlier opening")
+    expect_error(mdbx_dbi_sequence(txn, handle), "earlier opening")
+    expect_error(mdbx_dbi_drop(txn, handle), "earlier opening")
 
     # A handle opened here is fine, so the check has not broken what it guards.
     expect_identical(mdbx_get(txn, "k", db = mdbx_dbi_open(txn, "shared")), "second")
   })
 
-  # The same path is named once, not twice: the refusal says what happened.
+  # The refusal names the path once, and says what is known: the handle is
+  # from an earlier opening. Not that the environment is a different one,
+  # which the next test shows is often false (#52).
   message <- conditionMessage(tryCatch(
     mdbx_with_read(second, function(txn) mdbx_get(txn, "k", db = handle)),
     error = identity
   ))
-  expect_false(grepl("not '", message, fixed = TRUE))
+  expect_match(message, sprintf("earlier opening of the environment at '%s'", path), fixed = TRUE)
+  expect_length(gregexpr(path, message, fixed = TRUE)[[1]], 1)
+  expect_false(grepl("different environment", message, fixed = TRUE))
+})
+
+test_that("a handle from before a reopen of the same files is refused, truthfully (#52)", {
+  # The commonest route to the refusal: close, reopen the very same files, use
+  # the old handle. The environment is not a different one, so the message
+  # must not say it is; the handle still does not carry over.
+  path <- env_path()
+
+  env <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+  handle <- mdbx_with_write(env, function(txn) {
+    db <- mdbx_dbi_open(txn, "shared", create = TRUE)
+    mdbx_put(txn, "k", "v", db = db)
+    db
+  })
+  mdbx_env_close(env)
+
+  reopened <- mdbx_env_open(path, max_dbs = 8, map_size = test_map_size)
+  on.exit(mdbx_env_close(reopened), add = TRUE)
+
+  message <- conditionMessage(tryCatch(
+    mdbx_with_read(reopened, function(txn) mdbx_get(txn, "k", db = handle)),
+    error = identity
+  ))
+  expect_match(message, "earlier opening", fixed = TRUE)
+  expect_match(message, "mdbx_dbi_open()", fixed = TRUE)
+  expect_false(grepl("different environment", message, fixed = TRUE))
+
+  # And opening it again is all it takes.
+  expect_identical(
+    mdbx_with_read(reopened, function(txn) {
+      mdbx_get(txn, "k", db = mdbx_dbi_open(txn, "shared"))
+    }),
+    "v"
+  )
 })
 
 test_that("a handle needs both its token and its path to match (#24)", {
@@ -332,7 +370,7 @@ test_that("a handle needs both its token and its path to match (#24)", {
 
     forged_path <- handle
     forged_path$path <- attr(two, "path")
-    expect_error(mdbx_get(txn, "k", db = forged_path), "since been closed")
+    expect_error(mdbx_get(txn, "k", db = forged_path), "earlier opening")
   })
 
   mdbx_env_close(one)
