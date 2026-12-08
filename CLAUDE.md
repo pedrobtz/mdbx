@@ -94,8 +94,10 @@ The current version's parent issue is #33, `v0.1.3`. The `cran-release`
 reminder #35 opens from 2026-12-04, six weeks after 0.1.2. 0.2 is the
 release whose scope is the roadmap's *Feature gap* section, cursors first.
 
-`dastash` imports `mdbx (>= 0.1.1)` from CRAN. A change to the R API or to
-the on-disk behaviour reaches it.
+`dazcache` (pedrobtz/dazcache, formerly `dastash`) imports `mdbx (>= 0.1.1)`.
+It is not on CRAN, so CRAN lists no reverse dependency, but a change to the R
+API or to the on-disk behaviour reaches it: run its test suite against the
+release branch before submitting (done for 0.1.3: 311 tests, 0 failures).
 
 ## Commands
 
