@@ -246,8 +246,18 @@ jobs:
     with:
       step: 100
 
+  # The vendored libmdbx is left out of the analysis. Under the R-hub image
+  # (LLVM 21), rchk analysing the whole amalgamation is killed out of memory
+  # on a 16 GB runner and checks nothing (#46, pedrobtz/r-actions#145). libmdbx
+  # makes no R API call of its own; its panic and logging go through
+  # src/r_mdbx_hooks.cpp, which is still analysed. What is lost is a path from
+  # first-party code through a libmdbx call into those hooks: rchk sees the
+  # libmdbx function as an external with no body.
   rchk:
     uses: pedrobtz/r-actions/.github/workflows/rchk.yml@v1
+    with:
+      exclude-objects: |
+        vendor/*
 
   # CRAN's rcnst, rlibro and vnu checks -- the "Additional issues" nothing
   # above reproduces. Full runs only: `quick`, which skips all three, on

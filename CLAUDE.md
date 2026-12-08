@@ -314,8 +314,10 @@ follows one of them:
 - `native-checks.yaml` calls `sanitizers.yml` (UBSan on a runner plus the
   R-hub clang-asan and gcc-asan containers; gcc-asan's `bounds-strict` is
   the one that sees libmdbx's trailing-array struct hacks), `lto.yml`,
-  `gctorture.yml`, `rchk.yml` and `cran-special.yml` (CRAN's rcnst, rlibro
-  and vnu checks, full runs only). Its two own jobs below are gated through
+  `gctorture.yml`, `rchk.yml` (with `exclude-objects: vendor/*`, because
+  analysing libmdbx exhausts the runner's memory; calls from libmdbx back into
+  the hooks are therefore not followed) and `cran-special.yml` (CRAN's rcnst,
+  rlibro and vnu checks, full runs only). Its two own jobs below are gated through
   r-actions' `changes.yml`, like the reusable ones.
   - `shuffled-tests` (own) runs the suite shuffled under three seeds, with
     `NOT_CRAN` set explicitly so the state machine has one job it is
