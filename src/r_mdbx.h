@@ -81,18 +81,23 @@ struct env_handle {
   // uses them to refuse -- and name -- a second open of the same environment
   // in this process. Three keys, and a match on any is a match (#23):
   //
-  // `key` is the data file's identity, (device, inode) or the Windows
-  // equivalent, which is what makes a hard link or a final-component symlink
-  // collide here. Empty on a filesystem that keeps no file index.
+  // `identity_key` is the data file's identity, (device, inode) or the
+  // Windows equivalent, which is what makes a hard link or a final-component
+  // symlink collide here. Empty on a filesystem that keeps no file index.
   //
   // `lock_key` is the lock file's identity. It survives the data file being
   // unlinked, under any spelling a case-insensitive filesystem maps to the same
   // lock file.
   //
+  // The two identities are compared as one set, each against both of the
+  // other side's (#51): libmdbx names a single-file environment's lock file
+  // `<path>-lck`, so one environment's data file can be another spelling's
+  // lock file.
+  //
   // `path_key` is the canonical spelling env_data_file() in R/env.R worked out.
   // It covers a lock file that is itself gone, and a filesystem with no file
   // index, where it is the keying this had before identity.
-  std::string key;
+  std::string identity_key;
   std::string lock_key;
   std::string path_key;
 

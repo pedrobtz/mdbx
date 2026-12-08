@@ -338,6 +338,116 @@ test_that("an environment created by its own open is keyed by identity (#23)", {
                "already open in this process")
 })
 
+test_that("a path whose lock file is an open environment's data file is refused (#51)", {
+  # libmdbx takes `<path>-lck` as the lock file of a single-file environment at
+  # `<path>`. With an environment open at `z-lck`, opening `z` therefore makes
+  # libmdbx reset that environment's data file as a lock file: the committed
+  # data was lost and the next transaction on the incumbent aborted R. On the
+  # code before this test crashes the session rather than failing.
+  dir <- tempfile("cross-")
+  dir.create(dir)
+  incumbent_path <- file.path(dir, "z-lck")
+
+  env <- mdbx_env_open(incumbent_path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+  mdbx_with_write(env, function(txn) mdbx_put(txn, "k", "committed"))
+  size <- file.size(incumbent_path)
+
+  expect_error(mdbx_env_open(file.path(dir, "z"), map_size = test_map_size),
+               "already open in this process")
+
+  # The refusal left the incumbent alone: same file, same data, still usable.
+  expect_identical(file.size(incumbent_path), size)
+  expect_identical(mdbx_with_read(env, function(txn) mdbx_get(txn, "k")), "committed")
+})
+
+test_that("an open environment's lock file opened as a data file is refused (#51)", {
+  # The mirror case: the wanted data file is the incumbent's lock file. On the
+  # code before it hangs.
+  path <- env_path()
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+  mdbx_with_write(env, function(txn) mdbx_put(txn, "k", "v"))
+
+  expect_error(mdbx_env_open(paste0(path, "-lck"), map_size = test_map_size),
+               "already open in this process")
+  expect_identical(mdbx_with_read(env, function(txn) mdbx_get(txn, "k")), "v")
+})
+
+test_that("a subdir environment's lock file opened as a single file is refused (#51)", {
+  # The same cross case in the directory layout, where the lock file is
+  # mdbx.lck. libmdbx refuses this one itself (MDBX_DUPLICATED_LCK); the
+  # registry now refuses it first, with the message that says why.
+  dir <- tempfile("sub-")
+  env <- mdbx_env_open(dir, subdir = TRUE, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  expect_error(mdbx_env_open(file.path(dir, "mdbx.lck"), map_size = test_map_size),
+               "already open in this process")
+})
+
+test_that("an open environment whose files are both gone is found by its path (#53)", {
+  # With the data file and the lock file both unlinked, neither has an
+  # identity any more, and the path is the only key left. Refusing is the
+  # conservative answer: the incumbent still holds both files open.
+  # Windows does not unlink a file held open.
+  skip_on_os("windows")
+
+  path <- env_path()
+  env <- mdbx_env_open(path, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  unlink(c(path, paste0(path, "-lck")))
+  expect_false(any(file.exists(c(path, paste0(path, "-lck")))))
+  expect_error(mdbx_env_open(path, map_size = test_map_size),
+               "already open in this process")
+})
+
+test_that("the lock file's identity alone finds an open environment (#54)", {
+  # Another spelling, no data file, and a lock file hard-linked to the
+  # incumbent's: no path or data identity matches, so this passes only through
+  # the lock key. It needs no case-insensitive filesystem, unlike the test
+  # above that also reaches the lock key.
+  skip_on_os("windows")
+
+  dir <- tempfile("lock-")
+  dir.create(dir)
+  a <- file.path(dir, "a.mdbx")
+  b <- file.path(dir, "b.mdbx")
+
+  env <- mdbx_env_open(a, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  skip_if_not(isTRUE(suppressWarnings(file.link(paste0(a, "-lck"), paste0(b, "-lck")))),
+              "could not create a hard link")
+  unlink(a)
+  expect_false(file.exists(b))
+
+  expect_error(mdbx_env_open(b, map_size = test_map_size),
+               "already open in this process")
+})
+
+test_that("a subdir environment's lock file is found as mdbx.lck (#55)", {
+  # The directory layout's lock file is mdbx.lck beside mdbx.dat, not
+  # mdbx.dat-lck. Another directory holding a hard link to that mdbx.lck and
+  # no mdbx.dat is the same lock, so the same environment.
+  skip_on_os("windows")
+
+  dir <- tempfile("sub-")
+  other <- tempfile("sub-")
+  env <- mdbx_env_open(dir, subdir = TRUE, map_size = test_map_size)
+  on.exit(mdbx_env_close(env), add = TRUE)
+
+  dir.create(other)
+  skip_if_not(isTRUE(suppressWarnings(file.link(file.path(dir, "mdbx.lck"),
+                                                file.path(other, "mdbx.lck")))),
+              "could not create a hard link")
+  unlink(file.path(dir, "mdbx.dat"))
+
+  expect_error(mdbx_env_open(other, subdir = TRUE, map_size = test_map_size),
+               "already open in this process")
+})
+
 test_that("a subdir environment and its data file are the same environment", {
   # With subdir = TRUE the environment is the directory and its data lives in
   # mdbx.dat; that file is a second, perfectly ordinary spelling of it.
