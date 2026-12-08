@@ -84,7 +84,7 @@ test_that("a token minted in a child does not match one minted in the parent (#2
   on.exit(mdbx_env_close(env), add = TRUE)
 
   mdbx_with_read(env, function(txn) {
-    expect_error(mdbx_get(txn, "k", db = record), "since been closed")
+    expect_error(mdbx_get(txn, "k", db = record), "earlier opening")
   })
 })
 

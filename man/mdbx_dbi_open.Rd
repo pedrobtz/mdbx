@@ -33,6 +33,10 @@ the environment — but only if the transaction that created it \strong{commits}
 If it aborts, the database was never created and the handle refers to
 nothing; passing it as \code{db} then reports the database as missing, naming it.
 
+The life of the environment means this opening of it. Once the environment
+is closed, its handles are refused, even by a new opening of the same files:
+open the database again there.
+
 Opening a database that does not exist is an error rather than \code{NULL}: a
 name is something you wrote, so a mistyped one is worth reporting where it
 was written. To find out whether one exists without handling an error, look

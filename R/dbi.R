@@ -23,6 +23,10 @@
 #' If it aborts, the database was never created and the handle refers to
 #' nothing; passing it as `db` then reports the database as missing, naming it.
 #'
+#' The life of the environment means this opening of it. Once the environment
+#' is closed, its handles are refused, even by a new opening of the same files:
+#' open the database again there.
+#'
 #' Opening a database that does not exist is an error rather than `NULL`: a
 #' name is something you wrote, so a mistyped one is worth reporting where it
 #' was written. To find out whether one exists without handling an error, look
@@ -231,21 +235,28 @@ db_name <- function(db, txn) {
   same_token <- identical(token, attr(txn, "token"))
   same_path <- identical(path, attr(txn, "path"))
   if (!same_token || !same_path) {
-    stop(
-      if (same_path) {
-        sprintf(paste0(
-          "this database handle belongs to an environment at '%s' that has ",
-          "since been closed; the one open there now is a different ",
-          "environment. Open the database again in this transaction"
-        ), path)
-      } else {
-        sprintf(
-          "this database handle belongs to the environment at '%s', not '%s'",
-          path, attr(txn, "path")
-        )
-      },
-      call. = FALSE
-    )
+    # Same path, other token: what is known is that the handle is from another
+    # opening. Not why (a close and reopen of the same files, a replacement, a
+    # forked child's own open, a saved handle), so the message says no more
+    # than that (#52).
+    message <- if (same_path) {
+      sprintf(
+        paste0(
+          "this database handle comes from an earlier opening of the ",
+          "environment at '%s' (closed since, or opened in another process); ",
+          "a database handle does not carry over between openings. Open the ",
+          "database again with mdbx_dbi_open() in this transaction"
+        ),
+        path
+      )
+    } else {
+      sprintf(
+        "this database handle belongs to the environment at '%s', not '%s'",
+        path,
+        attr(txn, "path")
+      )
+    }
+    stop(message, call. = FALSE)
   }
 
   name
@@ -263,6 +274,11 @@ db_name <- function(db, txn) {
 #' order, of the kind a cache uses to evict what was stored longest ago. Encode
 #' the result big-endian if it is going to be a key, so that byte order matches
 #' numeric order.
+#'
+#' The counter is 64-bit, but R's numbers hold integers exactly only up to
+#' 2^53. An increment that would take the counter past 2^53 is refused, and so
+#' is reading a counter that something other than this package has already
+#' advanced past it, rather than returning a rounded value.
 #'
 #' Like every other write, an increment only stands if the transaction commits.
 #' Emptying or deleting the database can reset the counter to zero — see

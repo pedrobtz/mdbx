@@ -108,18 +108,26 @@ void unregister_env(env_handle *handle) {
 }
 
 // Whether a registered environment's keys match the ones wanted. Identity
-// first, and only when both sides have one: it is what sees through a hard
+// first, and only where both sides have one: it is what sees through a hard
 // link or a symlink. The lock file's identity is what survives the data file
 // being unlinked, under any spelling a case-insensitive filesystem maps to the
 // same lock file. The path catches the last case, a lock file that is itself
 // gone, where refusing is the conservative answer.
+//
+// The identities are one set, not two pairs (#51). libmdbx takes `<path>-lck`
+// as the lock file of a single-file environment at `<path>`, so with an
+// environment open at `z-lck`, the data file of that environment is the lock
+// file an open of `z` would use. Compared only data with data and lock with
+// lock, that open went ahead and libmdbx reset the incumbent's data file as a
+// lock file; the other way round, opening an environment's lock file as a
+// data file, hung.
 bool keys_match(const env_handle *handle, const env_keys &wanted) {
-  if (!handle->key.empty() && !wanted.identity.empty() &&
-      handle->key == wanted.identity)
-    return true;
-  if (!handle->lock_key.empty() && !wanted.lock.empty() &&
-      handle->lock_key == wanted.lock)
-    return true;
+  const std::string *held[] = {&handle->identity_key, &handle->lock_key};
+  const std::string *sought[] = {&wanted.identity, &wanted.lock};
+  for (const std::string *h : held)
+    for (const std::string *w : sought)
+      if (!h->empty() && *h == *w)
+        return true;
   return !handle->path_key.empty() && handle->path_key == wanted.path;
 }
 
@@ -240,7 +248,7 @@ env_keys env_keys_for(const std::string &spelling) {
   if (file_identity(spelling, identity))
     keys.identity = identity;
   if (file_identity(lock_spelling_for(spelling), identity))
-    keys.lock = "lck:" + identity;
+    keys.lock = identity;
   keys.path = "path:" + spelling;
   return keys;
 }
@@ -1223,7 +1231,7 @@ cpp11::sexp mdbx_env_open_(std::string path, std::string spelling, bool readonly
   // open: an environment this call created had neither a data file nor a lock
   // file until the open put them on disk. The path key does not change.
   const mdbx_r::env_keys opened = mdbx_r::env_keys_for(spelling);
-  handle->key = opened.identity;
+  handle->identity_key = opened.identity;
   handle->lock_key = opened.lock;
   handle->path_key = keys.path;
   handle->path = path;
