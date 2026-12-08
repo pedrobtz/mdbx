@@ -1,4 +1,4 @@
-# mdbx (development version)
+# mdbx 0.1.3
 
 * `mdbx_env_open()` on a second name for an environment that is already open
   in the session, such as a hard link or a symlink to its data file, now fails
@@ -6,11 +6,19 @@
   recognised by its data file and its lock file on disk, as well as by its
   path (#23).
 
+* `mdbx_env_open()` no longer destroys an open environment whose data file is
+  another path's lock file. 'libmdbx' names a single-file environment's lock
+  file `<path>-lck`. With an environment open at `z-lck`, opening `z` reset
+  that environment's data file as a lock file: its committed data was lost,
+  and its next transaction crashed R. Opening an open environment's lock file
+  as a data file hung the session. Both now fail with "already open". 0.1.2
+  had the same problem (#51).
+
 * A database handle from `mdbx_dbi_open()` now belongs to one opening of its
   environment, not just to its path. Before, after an environment was closed
   and another was opened at the same path, a handle from the first went on
   reading and writing the same-named database in the second. Using it now
-  fails with an error saying to open the database again (#24).
+  fails with an error saying to open the database again (#24, #52).
 
 * `mdbx_dbi_sequence()` now fails on a counter past 2^53, the largest
   integer a double holds exactly. Only another program can advance a

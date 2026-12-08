@@ -176,6 +176,12 @@ alone, so a hard link or a symlink to the data file got past it and hung the ses
   that keeps no file index (FAT, exFAT: a zero file index on Windows is treated as none, because it
   would give every file on the volume one identity).
 
+The two identities are compared as one set, each against both of the other side's (#51). libmdbx
+names a single-file environment's lock file `<path>-lck`, so one environment's data file can be
+another spelling's lock file. Compared pairwise, data with data and lock with lock, an open of `z`
+while `z-lck` was open went ahead, and libmdbx reset the incumbent's data file as a lock file.
+Opening an open environment's lock file as a data file hung.
+
 The keys are taken again after the open, because an environment the call created had no files
 before it.
 
@@ -190,6 +196,11 @@ A path names a place, not an environment. One can be closed, its files deleted a
 created there, and a handle that checked only the path went on addressing the same-named database
 in the replacement. The process id is part of the token because `fork()` copies the counter, and a
 handle can return from a forked worker as an ordinary list.
+
+The refusal says only what is known: the handle comes from an earlier opening of the environment
+at that path (#52). It does not say the environment was replaced. The commonest way to reach it is
+a close and a reopen of the same files, and a forked child's own open reaches it while the
+parent's environment is still open.
 
 The token is not a security boundary: an `mdbx_dbi` is a mutable list, and R code can copy a token
 into it. It turns an honest mistake into an error, which is what the path check did before.
