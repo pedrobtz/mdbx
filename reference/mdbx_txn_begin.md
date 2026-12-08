@@ -75,7 +75,7 @@ env <- mdbx_env_open(path)
 
 txn <- mdbx_txn_begin(env)
 txn
-#> <mdbx_txn> /tmp/RtmpWtk2qj/file1ca44ba26d1a.mdbx 
+#> <mdbx_txn> /tmp/Rtmp7WnHls/file1c9a6ff9b148.mdbx 
 #>   mode:  read-only 
 #>   state: active 
 mdbx_txn_abort(txn)
