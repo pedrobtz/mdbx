@@ -334,6 +334,11 @@ follows one of them:
   badge). `.covrignore` leaves out `src/vendor`, about 22k expressions
   against 1k of first-party source.
 - `pkgdown.yaml` builds the site from `vignettes/articles/`.
+- `cran-release.yaml` calls `cran-release.yml`, pinned by commit (it writes
+  tags and releases). A push that changes `CRAN-SUBMISSION` tags the
+  submitted commit, creates the GitHub release from `NEWS.md`, and opens the
+  `.9000` bump PR. It was missing through 0.1.3, whose tag and release were
+  made by hand.
 
 ## Vendored native code
 
