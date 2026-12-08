@@ -1,3 +1,5 @@
+# mdbx (development version)
+
 # mdbx 0.1.3
 
 * `mdbx_env_open()` on a second name for an environment that is already open
