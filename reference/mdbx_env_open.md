@@ -146,7 +146,7 @@ path <- tempfile(fileext = ".mdbx")
 
 env <- mdbx_env_open(path)
 env
-#> <mdbx_env> /tmp/Rtmp7WnHls/file1c9a3c551aad.mdbx 
+#> <mdbx_env> /tmp/RtmpjU3Tf5/file1bf24e9e26be.mdbx 
 #>   access: read-write 
 #>   layout: single file 
 #>   status: open 
