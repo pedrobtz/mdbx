@@ -1,5 +1,47 @@
 # Changelog
 
+## mdbx 0.1.3
+
+- [`mdbx_env_open()`](https://pedrobtz.github.io/mdbx/reference/mdbx_env_open.md)
+  on a second name for an environment that is already open in the
+  session, such as a hard link or a symlink to its data file, now fails
+  with “already open” instead of hanging the session. An environment is
+  now recognised by its data file and its lock file on disk, as well as
+  by its path ([\#23](https://github.com/pedrobtz/mdbx/issues/23)).
+
+- [`mdbx_env_open()`](https://pedrobtz.github.io/mdbx/reference/mdbx_env_open.md)
+  no longer destroys an open environment whose data file is another
+  path’s lock file. ‘libmdbx’ names a single-file environment’s lock
+  file `<path>-lck`. With an environment open at `z-lck`, opening `z`
+  reset that environment’s data file as a lock file: its committed data
+  was lost, and its next transaction crashed R. Opening an open
+  environment’s lock file as a data file hung the session. Both now fail
+  with “already open”. 0.1.2 had the same problem
+  ([\#51](https://github.com/pedrobtz/mdbx/issues/51)).
+
+- A database handle from
+  [`mdbx_dbi_open()`](https://pedrobtz.github.io/mdbx/reference/mdbx_dbi_open.md)
+  now belongs to one opening of its environment, not just to its path.
+  Before, after an environment was closed and another was opened at the
+  same path, a handle from the first went on reading and writing the
+  same-named database in the second. Using it now fails with an error
+  saying to open the database again
+  ([\#24](https://github.com/pedrobtz/mdbx/issues/24),
+  [\#52](https://github.com/pedrobtz/mdbx/issues/52)).
+
+- [`mdbx_dbi_sequence()`](https://pedrobtz.github.io/mdbx/reference/mdbx_dbi_sequence.md)
+  now fails on a counter past 2^53, the largest integer a double holds
+  exactly. Only another program can advance a counter that far; before,
+  this package returned the value rounded
+  ([\#25](https://github.com/pedrobtz/mdbx/issues/25)).
+
+- The bundled ‘libmdbx’ now compiles for Windows on arm64. Its handler
+  for a fault on the memory map set the x86_64 `Rip` register field,
+  which arm64 does not have. Thanks to
+  [@jeroen](https://github.com/jeroen), whose
+  [\#29](https://github.com/pedrobtz/mdbx/issues/29) found and fixed
+  this first.
+
 ## mdbx 0.1.2
 
 CRAN release: 2026-10-23

@@ -120,12 +120,15 @@ One handle per environment per process. 'libmdbx' documents opening an
 environment more than once from a single process as an error, so a
 second call on a path this process already has open is refused whatever
 its other arguments say — keep the handle you were given and share it,
-or close it first. The refusal looks past the spelling: a relative path
-and an absolute one, a symlinked directory, and the `mdbx.dat` inside a
-`subdir = TRUE` environment all name the environment they resolve to,
-and the message says which spelling the open handle was created under.
-Other processes are unaffected: opening the same environment
-concurrently from several of them is the normal case, and the one
+or close it first. The refusal looks past the spelling, to the files
+themselves: a relative path and an absolute one, a symlinked directory,
+a symlink or hard link to the data file, a respelling on a
+case-insensitive filesystem, and the `mdbx.dat` inside a `subdir = TRUE`
+environment all name the environment they resolve to, and so does a path
+whose lock file is an open environment's data file, or the reverse. The
+message says which spelling the open handle was created under. Other
+processes are unaffected: opening the same environment concurrently from
+several of them is the normal case, and the one
 [mdbx-concurrency](https://pedrobtz.github.io/mdbx/reference/mdbx-concurrency.md)
 is about.
 
@@ -143,7 +146,7 @@ path <- tempfile(fileext = ".mdbx")
 
 env <- mdbx_env_open(path)
 env
-#> <mdbx_env> /tmp/RtmpKBVc45/file1a8537bec637.mdbx 
+#> <mdbx_env> /tmp/RtmpWtk2qj/file1ca41f2e7282.mdbx 
 #>   access: read-write 
 #>   layout: single file 
 #>   status: open 
