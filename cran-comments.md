@@ -25,6 +25,6 @@ None on CRAN.
 ## Test environments
 
 GitHub Actions: macOS, Windows and Ubuntu (R release), Windows (R-devel),
-Ubuntu (R oldrel-1), and the R-hub `ubuntu-clang` and `ubuntu-gcc16` r-devel
-containers. Also UBSan (clang and gcc), the `clang-asan` and `gcc-asan`
+Ubuntu (R oldrel-1), and the `clang23`, `ubuntu-clang` and `ubuntu-gcc16`
+r-devel containers. Also UBSan (clang and gcc), the `clang-asan` and `gcc-asan`
 containers, LTO, gctorture, rchk, and valgrind 3.27.1 with CRAN's options.
