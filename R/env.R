@@ -20,10 +20,13 @@
 #' environment more than once from a single process as an error, so a second
 #' call on a path this process already has open is refused whatever its other
 #' arguments say — keep the handle you were given and share it, or close it
-#' first. The refusal looks past the spelling: a relative path and an absolute
-#' one, a symlinked directory, and the `mdbx.dat` inside a `subdir = TRUE`
-#' environment all name the environment they resolve to, and the message says
-#' which spelling the open handle was created under. Other processes are
+#' first. The refusal looks past the spelling, to the files themselves: a
+#' relative path and an absolute one, a symlinked directory, a symlink or hard
+#' link to the data file, a respelling on a case-insensitive filesystem, and
+#' the `mdbx.dat` inside a `subdir = TRUE` environment all name the environment
+#' they resolve to, and so does a path whose lock file is an open environment's
+#' data file, or the reverse. The message says which spelling the open handle
+#' was created under. Other processes are
 #' unaffected: opening the same environment concurrently from several of them
 #' is the normal case, and the one [mdbx-concurrency] is about.
 #'
@@ -150,14 +153,14 @@ mdbx_env_open <- function(path,
 # environments. A path directly under the root directory picks up a doubled
 # slash from file.path("/", "x"); every spelling of it picks up the same one.
 env_data_file <- function(path, subdir) {
-  key <- file.path(
+  spelled <- file.path(
     normalizePath(dirname(path), winslash = "/", mustWork = FALSE),
     basename(path)
   )
-  if (dir.exists(key) || (subdir && !file.exists(key))) {
-    file.path(key, "mdbx.dat")
+  if (dir.exists(spelled) || (subdir && !file.exists(spelled))) {
+    file.path(spelled, "mdbx.dat")
   } else {
-    key
+    spelled
   }
 }
 
