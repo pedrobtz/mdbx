@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">mdbx</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.2.9000</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.3.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -40,8 +40,12 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="mdbx-development-version">mdbx (development version)<a class="anchor" aria-label="anchor" href="#mdbx-development-version"></a></h2>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.1.3" id="mdbx-013">mdbx 0.1.3<a class="anchor" aria-label="anchor" href="#mdbx-013"></a></h2><p class="text-muted">CRAN release: 2026-12-08</p>
 <ul><li><p><code><a href="../reference/mdbx_env_open.html">mdbx_env_open()</a></code> on a second name for an environment that is already open in the session, such as a hard link or a symlink to its data file, now fails with “already open” instead of hanging the session. An environment is now recognised by its data file and its lock file on disk, as well as by its path (<a href="https://github.com/pedrobtz/mdbx/issues/23" class="external-link">#23</a>).</p></li>
-<li><p>A database handle from <code><a href="../reference/mdbx_dbi_open.html">mdbx_dbi_open()</a></code> now belongs to one opening of its environment, not just to its path. Before, after an environment was closed and another was opened at the same path, a handle from the first went on reading and writing the same-named database in the second. Using it now fails with an error saying to open the database again (<a href="https://github.com/pedrobtz/mdbx/issues/24" class="external-link">#24</a>).</p></li>
+<li><p><code><a href="../reference/mdbx_env_open.html">mdbx_env_open()</a></code> no longer destroys an open environment whose data file is another path’s lock file. ‘libmdbx’ names a single-file environment’s lock file <code>&lt;path&gt;-lck</code>. With an environment open at <code>z-lck</code>, opening <code>z</code> reset that environment’s data file as a lock file: its committed data was lost, and its next transaction crashed R. Opening an open environment’s lock file as a data file hung the session. Both now fail with “already open”. 0.1.2 had the same problem (<a href="https://github.com/pedrobtz/mdbx/issues/51" class="external-link">#51</a>).</p></li>
+<li><p>A database handle from <code><a href="../reference/mdbx_dbi_open.html">mdbx_dbi_open()</a></code> now belongs to one opening of its environment, not just to its path. Before, after an environment was closed and another was opened at the same path, a handle from the first went on reading and writing the same-named database in the second. Using it now fails with an error saying to open the database again (<a href="https://github.com/pedrobtz/mdbx/issues/24" class="external-link">#24</a>, <a href="https://github.com/pedrobtz/mdbx/issues/52" class="external-link">#52</a>).</p></li>
 <li><p><code><a href="../reference/mdbx_dbi_sequence.html">mdbx_dbi_sequence()</a></code> now fails on a counter past 2^53, the largest integer a double holds exactly. Only another program can advance a counter that far; before, this package returned the value rounded (<a href="https://github.com/pedrobtz/mdbx/issues/25" class="external-link">#25</a>).</p></li>
 <li><p>The bundled ‘libmdbx’ now compiles for Windows on arm64. Its handler for a fault on the memory map set the x86_64 <code>Rip</code> register field, which arm64 does not have. Thanks to <a href="https://github.com/jeroen" class="external-link">@jeroen</a>, whose <a href="https://github.com/pedrobtz/mdbx/issues/29" class="external-link">#29</a> found and fixed this first.</p></li>
 </ul></div>

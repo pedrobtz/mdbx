@@ -13,7 +13,7 @@ never sees another's."><meta name="robots" content="noindex"></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">mdbx</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.2.9000</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.3.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -88,6 +88,9 @@ by name in later ones, so the returned handle stays usable for the life of
 the environment — but only if the transaction that created it <strong>commits</strong>.
 If it aborts, the database was never created and the handle refers to
 nothing; passing it as <code>db</code> then reports the database as missing, naming it.</p>
+<p>The life of the environment means this opening of it. Once the environment
+is closed, its handles are refused, even by a new opening of the same files:
+open the database again there.</p>
 <p>Opening a database that does not exist is an error rather than <code>NULL</code>: a
 name is something you wrote, so a mistyped one is worth reporting where it
 was written. To find out whether one exists without handling an error, look

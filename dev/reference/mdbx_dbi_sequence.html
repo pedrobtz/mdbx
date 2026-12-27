@@ -13,7 +13,7 @@ in separate transactions can never be handed the same number."><meta name="robot
 
     <a class="navbar-brand me-2" href="../index.html">mdbx</a>
 
-    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.2.9000</small>
+    <small class="nav-text text-danger me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="In-development version">0.1.3.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -87,6 +87,10 @@ counter without changing it.</p></dd>
 order, of the kind a cache uses to evict what was stored longest ago. Encode
 the result big-endian if it is going to be a key, so that byte order matches
 numeric order.</p>
+<p>The counter is 64-bit, but R's numbers hold integers exactly only up to
+2^53. An increment that would take the counter past 2^53 is refused, and so
+is reading a counter that something other than this package has already
+advanced past it, rather than returning a rounded value.</p>
 <p>Like every other write, an increment only stands if the transaction commits.
 Emptying or deleting the database can reset the counter to zero — see
 <code><a href="mdbx_dbi_drop.html">mdbx_dbi_drop()</a></code>.</p>

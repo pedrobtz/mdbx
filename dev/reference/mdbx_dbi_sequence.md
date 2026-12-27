@@ -42,6 +42,11 @@ order, of the kind a cache uses to evict what was stored longest ago.
 Encode the result big-endian if it is going to be a key, so that byte
 order matches numeric order.
 
+The counter is 64-bit, but R's numbers hold integers exactly only up to
+2^53. An increment that would take the counter past 2^53 is refused, and
+so is reading a counter that something other than this package has
+already advanced past it, rather than returning a rounded value.
+
 Like every other write, an increment only stands if the transaction
 commits. Emptying or deleting the database can reset the counter to zero
 — see
