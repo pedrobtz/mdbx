@@ -20,7 +20,9 @@ on:
   schedule:
     - cron: "41 9 * * 6"
   workflow_dispatch:
+  # `labeled` so that adding `full-ci` starts the full set (ci.md, Lean PRs).
   pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 name: R-CMD-check.yaml
 

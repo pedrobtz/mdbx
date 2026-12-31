@@ -1,9 +1,8 @@
 on:
-  # No `push:`: a pull request already checks its merge with main,
-  # and the schedule checks main (r-actions README, "Pushes to main").
+  # Main only, weekly and on demand: no pull request runs coverage
+  # (maintainer, 2026-12-31).
   schedule:
     - cron: "46 9 * * 6"
-  pull_request:
   workflow_dispatch:
 
 name: coverage.yaml
@@ -21,6 +20,6 @@ jobs:
     # repository write token, and a tag is mutable: whoever can move v1 can
     # change what runs here. The deploy action in pkgdown.yaml is pinned for
     # the same reason. Update deliberately, with the tag it corresponds to.
-    uses: pedrobtz/r-actions/.github/workflows/coverage.yml@45cfa07adfc8f1a981df10c8c7006e14fa931cf1 # v1.56.0
+    uses: pedrobtz/r-actions/.github/workflows/coverage.yml@25ef8ffd7a6d67d412f7b847d96c299c776e1e4b # v1.63.0
     permissions:
       contents: write
