@@ -23,7 +23,7 @@ Data lives in an **environment** — a file, opened with
 path <- file.path(tempdir(), "notes.mdbx")
 env <- mdbx_env_open(path)
 env
-#> <mdbx_env> /tmp/Rtmpz5GE35/notes.mdbx 
+#> <mdbx_env> /tmp/Rtmp79pqfF/notes.mdbx 
 #>   access: read-write 
 #>   layout: single file 
 #>   status: open
@@ -207,7 +207,7 @@ one_txn <- system.time(
 
 c(per_transaction = per_txn, single_transaction = one_txn)
 #>    per_transaction single_transaction 
-#>              0.054              0.002
+#>              0.086              0.004
 ```
 
 Each commit flushes to disk, so the gap is really a count of `fsync`
